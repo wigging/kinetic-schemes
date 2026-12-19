@@ -57,11 +57,11 @@ def koufopanos(B, VG1, C1, VG2, C2, T, dt, s=1):
         nC2 = C2 + rC2*dt       # update char2 concentration
     elif s == 2:
         # primary and secondary reactions
-        rB = -(K1+K2)*B     # biomass rate
-        rVG1 = K1*B         # volatiles + gases)1 rate
-        rC1 = K2*B - K3*C1  # char1 rate
-        rVG2 = K3*C1        # (volatiles + gases)2 rate
-        rC2 = K3*C1         # char2 rate
+        rB = -(K1+K2)*B         # biomass rate
+        rVG1 = K1*B - K3*VG1    # (volatiles + gases)1 rate
+        rC1 = K2*B              # char1 rate
+        rVG2 = 0.5*K3*VG1       # (volatiles + gases)2 rate
+        rC2 = 0.5*K3*VG1        # char2 rate
         nB = B + rB*dt          # update biomass concentration
         nVG1 = VG1 + rVG1*dt    # update (volatiles + gases)1 concentration
         nC1 = C1 + rC1*dt       # update char1 concentration

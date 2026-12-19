@@ -8,6 +8,46 @@ Ranzi, Corbetta, Pierucci, 2014. Chemical Engineering Science, 110, pp 2-12.
 
 import numpy as np
 
+# Atomic weights [g/mol] and species molecular weights for mass-basis conversion
+_C, _H, _O = 12.011, 1.008, 15.999
+_MW = {
+    0: _C + _O,                    # CO
+    1: _C + 2 * _O,                # CO2
+    2: _C + 2 * _H + _O,           # CH2O
+    3: _C + 2 * _H + 2 * _O,       # HCOOH
+    4: _C + 4 * _H + _O,           # CH3OH
+    5: _C + 4 * _H,                # CH4
+    6: 2 * _C + 2 * _H + 2 * _O,   # Glyox (C2H2O2)
+    7: 2 * _C + 4 * _H,            # C2H4
+    8: 2 * _C + 4 * _H + _O,       # C2H4O
+    9: 2 * _C + 4 * _H + 2 * _O,   # HAA (C2H4O2)
+    10: 2 * _C + 6 * _H + _O,      # C2H5OH
+    11: 3 * _C + 6 * _H + _O,      # C3H6O
+    12: 5 * _C + 8 * _H + 4 * _O,  # Xylan (C5H8O4)
+    13: 6 * _C + 6 * _H + _O,      # Phenol (C6H6O)
+    14: 6 * _C + 6 * _H + 3 * _O,  # HMFU (C6H6O3)
+    15: 6 * _C + 10 * _H + 5 * _O, # LVG (C6H10O5)
+    16: 9 * _C + 10 * _H + 2 * _O, # Coumaryl (C9H10O2)
+    17: 11 * _C + 12 * _H + 4 * _O,# FE2MACR (C11H12O4)
+    18: 2 * _H,                    # H2
+    19: 2 * _H + _O,               # H2O
+    20: _C,                        # Char
+}
+_MW_LIGC = 15 * _C + 14 * _H + 4 * _O
+_MW_LIGCC = 15 * _C + 14 * _H + 4 * _O
+_MW_LIGH = 22 * _C + 28 * _H + 9 * _O
+_MW_LIGO = 20 * _C + 22 * _H + 10 * _O
+_MW_LIGOH = 19 * _C + 22 * _H + 8 * _O
+_MW_LIG = 11 * _C + 12 * _H + 4 * _O
+
+
+def _mass_fracs(stoich):
+    """Convert molar stoichiometric coefficients {species_idx: nu} to mass fractions."""
+    masses = {idx: nu * _MW[idx] for idx, nu in stoich.items()}
+    total = sum(masses.values())
+    return {idx: m / total for idx, m in masses.items()}
+
+
 def ranzicell(rhow, wt, T, dt, nt):
     """
     Cellulose reactions CELL from Ranzi 2014 paper for biomass pyrolysis.
@@ -45,9 +85,13 @@ def ranzicell(rhow, wt, T, dt, nt):
     K3 = 1.8 * T * np.exp(-10000 / (R * T))     # CELLA -> LVG
     K4 = 0.5e9 * np.exp(-29000 / (R * T))       # CELLA -> G4
 
-    # sum of moles in each group, mol
-    sumg1 = 11      # sum of G1
-    sumg4 = 4.08    # sum of G4
+    # mass fractions for product groups (normalized on a mass basis)
+    # note: CELLA -> G4 coefficients sum to (C+0.10, H+0.40) relative to C6H10O5
+    mf_g1 = _mass_fracs({19: 5, 20: 6})
+    mf_g4 = _mass_fracs({
+        0: 0.16, 1: 0.21, 2: 0.4, 3: 0.02, 5: 0.1, 6: 0.2, 8: 0.1,
+        9: 0.8, 11: 0.3, 14: 0.25, 18: 0.1, 19: 0.83, 20: 0.61,
+    })
 
     # calculate concentrations for main groups, kg/m^3
     for i in range(1, nt):
@@ -64,26 +108,13 @@ def ranzicell(rhow, wt, T, dt, nt):
     # store main groups in array
     main = np.array([cell, g1, cella, lvg, g4])
 
-    # total group concentration per total moles in that group, (kg/m^3) / mol
-    fg1 = g1/sumg1  # fraction of G1
-    fg4 = g4/sumg4  # fraction of G4
-
     # array to store product concentrations as a density, kg/m^3
     prod = np.zeros([21, nt])
-    prod[0] = 0.16*fg4              # CO
-    prod[1] = 0.21*fg4              # CO2
-    prod[2] = 0.4*fg4               # CH2O
-    prod[3] = 0.02*fg4              # HCOOH
-    prod[5] = 0.1*fg4               # CH4
-    prod[6] = 0.2*fg4               # Glyox
-    prod[8] = 0.1*fg4               # C2H4O
-    prod[9] = 0.8*fg4               # HAA
-    prod[11] = 0.3*fg4              # C3H6O
-    prod[14] = 0.25*fg4             # HMFU
-    prod[15] = lvg                  # LVG
-    prod[18] = 0.1*fg4              # H2
-    prod[19] = 5*fg1 + 0.83*fg4     # H2O
-    prod[20] = 6*fg1 + 0.61*fg4     # Char
+    for idx, mf in mf_g1.items():
+        prod[idx] += mf * g1
+    for idx, mf in mf_g4.items():
+        prod[idx] += mf * g4
+    prod[15] += lvg                                 # LVG
 
     # return arrays of main groups and products as mass fraction, (-)
     return main/rhow, prod/rhow
@@ -128,49 +159,53 @@ def ranzihemi(rhow, wt, T, dt, nt):
     K4 = 1e9 * np.exp(-32000 / (R * T))         # HCE1 -> G4
     K5 = 0.9 * T * np.exp(-11000 / (R * T))     # HCE1 -> Xylan
 
-    # sum of moles in each group, mol
-    sumg2 = 4.625   # sum of G2
-    sumg3 = 4.875   # sum of G3
-    sumg4 = 4.775   # sum of G4
+    # mass fractions for product groups (normalized on a mass basis)
+    mf_g2 = _mass_fracs({
+        0: 0.175, 1: 0.675, 2: 1.425, 3: 0.025, 4: 0.3,
+        5: 0.25, 7: 0.275, 9: 0.2, 10: 0.1, 19: 0.2, 20: 1.0,
+    })
+    mf_g3 = _mass_fracs({
+        0: 0.45, 1: 0.75, 2: 1.7, 3: 0.05,
+        5: 0.625, 7: 0.375, 19: 0.25, 20: 0.675,
+    })
+    mf_g4 = _mass_fracs({
+        0: 0.5, 1: 0.775, 2: 1.2, 3: 0.025, 4: 0.55,
+        5: 0.325, 7: 0.25, 10: 0.125, 18: 0.125, 19: 0.025, 20: 0.875,
+    })
+
+    # track HCE1 and HCE2 separately so reactions only consume their own pool
+    hce1 = np.zeros(nt)
+    hce2 = np.zeros(nt)
 
     # calculate concentrations for main groups, kg/m^3
-    # where HCE1 as 0.4*g1/(0.4+0.6) and HCE2 as 0.6*g1/(0.4+0.6)
+    # HCE -> 0.4 HCE1 + 0.6 HCE2 (equal molar weights, mass split 0.4 / 0.6)
     for i in range(1, nt):
-        r1 = K1 * hce[i-1]      # HCE -> G1
-        r2 = K2 * 0.6*g1[i-1]   # HCE2 -> G2
-        r3 = K3 * 0.4*g1[i-1]   # HCE1 -> G3
-        r4 = K4 * 0.4*g1[i-1]   # HCE1 -> G4
-        r5 = K5 * 0.4*g1[i-1]   # HCE1 -> Xylan
-        hce[i] = hce[i-1] - r1*dt                   # HCE
-        g1[i] = g1[i-1] + r1*dt - (r2+r3+r4+r5)*dt  # G1
-        g2[i] = g2[i-1] + r2*dt                     # G2
-        g3[i] = g3[i-1] + r3*dt                     # G3
-        g4[i] = g4[i-1] + r4*dt                     # G4
-        xyl[i] = xyl[i-1] + r5*dt                   # Xylan
+        r1 = K1 * hce[i-1]      # HCE -> 0.4 HCE1 + 0.6 HCE2
+        r2 = K2 * hce2[i-1]     # HCE2 -> G2
+        r3 = K3 * hce1[i-1]     # HCE1 -> G3
+        r4 = K4 * hce1[i-1]     # HCE1 -> G4
+        r5 = K5 * hce1[i-1]     # HCE1 -> Xylan
+        hce[i] = hce[i-1] - r1*dt                       # HCE
+        hce1[i] = hce1[i-1] + 0.4*r1*dt - (r3+r4+r5)*dt # HCE1
+        hce2[i] = hce2[i-1] + 0.6*r1*dt - r2*dt         # HCE2
+        g1[i] = hce1[i] + hce2[i]                       # G1 = HCE1 + HCE2
+        g2[i] = g2[i-1] + r2*dt                         # G2
+        g3[i] = g3[i-1] + r3*dt                         # G3
+        g4[i] = g4[i-1] + r4*dt                         # G4
+        xyl[i] = xyl[i-1] + r5*dt                       # Xylan
 
     # store main groups in array
     main = np.array([hce, g1, g2, g3, g4, xyl])
 
-    # total group concentration per total moles in that group, (kg/m^3)/mol
-    fg2 = g2/sumg2  # fraction of G2
-    fg3 = g3/sumg3  # fraction of G3
-    fg4 = g4/sumg4  # fraction of G4
-
     # array to store product concentrations as a density, kg/m^3
     prod = np.zeros([21, nt])
-    prod[0] = 0.175*fg2 + (0.3 + 0.15)*fg3 + 0.5*fg4                # CO
-    prod[1] = (0.275+0.4)*fg2 + (0.5+0.25)*fg3 + (0.5+0.275)*fg4    # CO2
-    prod[2] = (0.5+0.925)*fg2 + 1.7*fg3 + (0.8+0.4)*fg4             # CH2O
-    prod[3] = 0.025*fg2 + 0.05*fg3 + 0.025*fg4                      # HCOOH
-    prod[4] = 0.3*fg2 + (0.1+0.45)*fg4                              # CH3OH
-    prod[5] = 0.25*fg2 + 0.625*fg3 + 0.325*fg4                      # CH4
-    prod[7] = 0.275*fg2 + 0.375*fg3 + 0.25*fg4                      # C2H4
-    prod[9] = 0.2*fg2                                               # HAA
-    prod[10] = 0.1*fg2 + 0.125*fg4                                  # C2H5OH
-    prod[12] = xyl                                                  # Xylan
-    prod[18] = 0.125*fg4                                            # H2
-    prod[19] = 0.2*fg2 + 0.25*fg3 + 0.025*fg4                       # H2O
-    prod[20] = 1*fg2 + 0.675*fg3 + 0.875*fg4                        # Char
+    for idx, mf in mf_g2.items():
+        prod[idx] += mf * g2
+    for idx, mf in mf_g3.items():
+        prod[idx] += mf * g3
+    for idx, mf in mf_g4.items():
+        prod[idx] += mf * g4
+    prod[12] += xyl                                     # Xylan
 
     # return arrays of main groups and products as mass fraction, (-)
     return main/rhow, prod/rhow
@@ -209,36 +244,36 @@ def ranziligc(rhow, wt, T, dt, nt):
     K1 = 1.33e15 * np.exp(-48500 / (R * T))     # LIG-C -> G1
     K2 = 1.6e6 * np.exp(-31500 / (R * T))       # LIG-CC -> G2
 
-    # sum of moles in each group, mol
-    sumg1 = 9.49    # sum of G1
-    sumg2 = 11.35   # sum of G2
+    # separate reactive LIG-CC intermediate from inert G1 product accumulator
+    f_ligcc = (0.35 * _MW_LIGCC) / _MW_LIGC
+    mf_g1_prod = _mass_fracs({
+        0: 0.32, 2: 1.0, 5: 0.495, 7: 0.41, 13: 0.08, 16: 0.1, 19: 1.0, 20: 5.735,
+    })
+    mf_g2 = _mass_fracs({
+        0: 0.8, 2: 1.0, 5: 0.65, 7: 0.6, 9: 0.35, 13: 0.2, 16: 0.3, 19: 0.7, 20: 6.75,
+    })
+    ligcc = np.zeros(nt)
+    g1_prod = np.zeros(nt)
 
     # calculate concentrations for main groups, kg/m^3
     for i in range(1, nt):
-        r1 = K1 * ligc[i-1]             # LIG-C -> G1
-        r2 = K2 * 0.35*g1[i-1]/sumg1    # LIG-CC -> G2
-        ligc[i] = ligc[i-1] - r1*dt         # LIG-C
-        g1[i] = g1[i-1] + r1*dt - r2*dt     # G1
-        g2[i] = g2[i-1] + r2*dt             # G2
+        r1 = K1 * ligc[i-1]             # LIG-C -> 0.35 LIG-CC + G1 products
+        r2 = K2 * ligcc[i-1]            # LIG-CC -> G2
+        ligc[i] = ligc[i-1] - r1*dt                         # LIG-C
+        ligcc[i] = ligcc[i-1] + f_ligcc*r1*dt - r2*dt       # LIG-CC
+        g1_prod[i] = g1_prod[i-1] + (1 - f_ligcc)*r1*dt     # inert G1 products
+        g1[i] = ligcc[i] + g1_prod[i]                       # total G1
+        g2[i] = g2[i-1] + r2*dt                             # G2
 
     # store main groups in array
     main = np.array([ligc, g1, g2])
 
-    # total group concentration per total moles in that group, (kg/m^3)/mol
-    fg1 = g1/sumg1  # fraction of G1
-    fg2 = g2/sumg2  # fraction of G2
-
     # array to store product concentrations as a density, kg/m^3
     prod = np.zeros([21, nt])
-    prod[0] = 0.32*fg1 + (0.4 + 0.4)*fg2    # CO
-    prod[2] = (0.3 + 0.7)*fg1 + 1*fg2       # CH2O
-    prod[5] = 0.495*fg1 + 0.65*fg2          # CH4
-    prod[7] = 0.41*fg1 + 0.6*fg2            # C2H4
-    prod[9] = 0.35*fg2                      # HAA
-    prod[13] = 0.08*fg1 + 0.2*fg2           # Phenol
-    prod[16] = 0.1*fg1 + 0.3*fg2            # Coumaryl
-    prod[19] = 1*fg1 + 0.7*fg2              # H2O
-    prod[20] = 5.735*fg1 + 6.75*fg2         # Char
+    for idx, mf in mf_g1_prod.items():
+        prod[idx] += mf * g1_prod
+    for idx, mf in mf_g2.items():
+        prod[idx] += mf * g2
 
     # return arrays of main groups and products as mass fractions, (-)
     return main/rhow, prod/rhow
@@ -271,7 +306,7 @@ def ranziligh(rhow, wt, T, dt, nt):
     g2 = np.zeros(nt)       # G2
     g3 = np.zeros(nt)       # G3
     g4 = np.zeros(nt)       # G4
-    g5 = np.zeros(nt)       # G4
+    g5 = np.zeros(nt)       # G5
     fe2macr = np.zeros(nt)  # FE2MACR
 
     R = 1.987       # universal gas constant, kcal/kmol*K
@@ -285,62 +320,63 @@ def ranziligh(rhow, wt, T, dt, nt):
     K5 = 0.4e9 * np.exp(-30000 / (R * T))       # LIG -> G5
     K6 = 2.4 * T * np.exp(-12000 / (R * T))     # LIG -> FE2MACR
 
-    # sum of moles in each group, mol
-    sumg1 = 2       # sum of G1
-    sumg2 = 20.7    # sum of G2
-    sumg3 = 9.85    # sum of G3
-    sumg4 = 11.1    # sum of G4
-    sumg5 = 10.7    # sum of G5
+    # separate reactive LIG-OH and LIG intermediates from inert product pools
+    f_ligoh = _MW_LIGOH / _MW_LIGH
+    f_lig = _MW_LIG / _MW_LIGOH
+    mf_g2 = _mass_fracs({
+        0: 2.1, 2: 3.9, 4: 0.5, 5: 1.75, 7: 0.3, 18: 0.5, 19: 1.5, 20: 10.15,
+    })
+    mf_g3_prod = _mass_fracs({
+        0: 1.3, 1: 0.05, 2: 0.6, 3: 0.05, 4: 1.0,
+        5: 0.45, 7: 0.2, 18: 0.15, 19: 0.9, 20: 4.15,
+    })
+    mf_g4 = _mass_fracs({
+        0: 0.6, 2: 2.4, 4: 0.4, 5: 0.6, 7: 0.5, 19: 0.6, 20: 6.0,
+    })
+    mf_g5 = _mass_fracs({
+        0: 1.45, 2: 0.7, 3: 0.05, 4: 0.4, 5: 0.6,
+        7: 0.65, 8: 0.2, 11: 0.2, 19: 0.95, 20: 5.5,
+    })
+    ligoh = np.zeros(nt)
+    g1_prod = np.zeros(nt)
+    lig = np.zeros(nt)
+    g3_prod = np.zeros(nt)
 
     # calculate concentrations for main groups, kg/m^3
     for i in range(1, nt):
-        r1 = K1 * ligh[i-1]             # LIG-H -> G1
-        r2 = K2 * 1*g1[i-1]/sumg1       # LIG-OH -> G2
-        r3 = K3 * 1*g1[i-1]/sumg1       # LIG-OH -> LIG
-        r4 = K4 * 1*g3[i-1]/sumg3       # LIG -> G4
-        r5 = K5 * 1*g3[i-1]/sumg3       # LIG -> G5
-        r6 = K6 * 1*g3[i-1]/sumg3       # LIG -> FE2MACR
-        ligh[i] = ligh[i-1] - r1*dt                 # LIG-H
-        g1[i] = g1[i-1] + r1*dt - (r2+r3)*dt        # G1
-        g2[i] = g2[i-1] + r2*dt                     # G2
-        g3[i] = g3[i-1] + r3*dt - (r4+r5+r6)*dt     # G3
-        g4[i] = g4[i-1] + r4*dt                     # G4
-        g5[i] = g5[i-1] + r5*dt                     # G5
-        fe2macr[i] = fe2macr[i-1] + r6*dt           # FE2MACR
+        r1 = K1 * ligh[i-1]             # LIG-H -> LIG-OH + C3H6O
+        r2 = K2 * ligoh[i-1]            # LIG-OH -> G2
+        r3 = K3 * ligoh[i-1]            # LIG-OH -> LIG + G3 products
+        r4 = K4 * lig[i-1]              # LIG -> G4
+        r5 = K5 * lig[i-1]              # LIG -> G5
+        r6 = K6 * lig[i-1]              # LIG -> FE2MACR
+        ligh[i] = ligh[i-1] - r1*dt                         # LIG-H
+        ligoh[i] = ligoh[i-1] + f_ligoh*r1*dt - (r2+r3)*dt  # LIG-OH
+        g1_prod[i] = g1_prod[i-1] + (1 - f_ligoh)*r1*dt     # C3H6O from LIG-H
+        g1[i] = ligoh[i] + g1_prod[i]                       # total G1
+        g2[i] = g2[i-1] + r2*dt                             # G2
+        lig[i] = lig[i-1] + f_lig*r3*dt - (r4+r5+r6)*dt     # LIG
+        g3_prod[i] = g3_prod[i-1] + (1 - f_lig)*r3*dt       # inert G3 products
+        g3[i] = lig[i] + g3_prod[i]                         # total G3
+        g4[i] = g4[i-1] + r4*dt                             # G4
+        g5[i] = g5[i-1] + r5*dt                             # G5
+        fe2macr[i] = fe2macr[i-1] + r6*dt                   # FE2MACR
 
     # store main groups in array
     main = np.array([ligh, g1, g2, g3, g4, g5, fe2macr])
 
-    # total group concentration per total moles in that group, (kg/m^3)/mol
-    fg1 = g1/sumg1  # fraction of G1
-    fg2 = g2/sumg2  # fraction of G2
-    fg3 = g3/sumg3  # fraction of G3
-    fg4 = g4/sumg4  # fraction of G4
-    fg5 = g5/sumg5  # fraction of G5
-
     # array to store product concentrations as a density, kg/m^3
     prod = np.zeros([21, nt])
-    prod[0] = (0.5 + 1.6)*fg2 + (0.3 + 1)*fg3 + (0.4 + 0.2)*fg4 + (1 + 0.45)*fg5 # CO
-    prod[1] = 0.05*fg3                                              # CO2
-    prod[2] = 3.9*fg2 + 0.6*fg3 + (2 + 0.4)*fg4 + (0.2 + 0.5)*fg5   # CH2O
-    prod[3] = 0.05*fg3 + 0.05*fg5                                   # HCOOH
-    prod[4] = 0.5*fg2 + (0.5 + 0.5)*fg3 + 0.4*fg4 + 0.4*fg5         # CH3OH
-    prod[5] = (0.1 + 1.65)*fg2 + (0.1 + 0.35)*fg3 + (0.2 + 0.4)*fg4 + (0.2 + 0.4)*fg5 # CH4
-    prod[6] = 0                                                     # Glyox
-    prod[7] = 0.3*fg2 + 0.2*fg3 + 0.5*fg4 + 0.65*fg5                # C2H4
-    prod[8] = 0.2*fg5                                               # C2H4O
-    prod[9] = 0                                                     # HAA
-    prod[10] = 0                                                    # C2H5OH
-    prod[11] = 1*fg1 + 0.2*fg5                                      # C3H6O
-    prod[12] = 0                                                    # Xylan
-    prod[13] = 0                                                    # Phenol
-    prod[14] = 0                                                    # HMFU
-    prod[15] = 0                                                    # LVG
-    prod[16] = 0                                                    # Coumaryl
-    prod[17] = fe2macr                                              # FE2MACR
-    prod[18] = 0.5*fg2 + 0.15*fg3                                   # H2
-    prod[19] = 1.5*fg2 + 0.9*fg3 + 0.6*fg4 + 0.95*fg5               # H2O
-    prod[20] = 10.15*fg2 + 4.15*fg3 + 6*fg4 + 5.5*fg5               # Char
+    prod[11] += g1_prod                                     # C3H6O
+    for idx, mf in mf_g2.items():
+        prod[idx] += mf * g2
+    for idx, mf in mf_g3_prod.items():
+        prod[idx] += mf * g3_prod
+    for idx, mf in mf_g4.items():
+        prod[idx] += mf * g4
+    for idx, mf in mf_g5.items():
+        prod[idx] += mf * g5
+    prod[17] += fe2macr                                     # FE2MACR
 
     # return arrays of main groups and products as mass fractions, (-)
     return main/rhow, prod/rhow
@@ -353,7 +389,7 @@ def ranziligo(rhow, wt, T, dt, nt):
     Parameters
     ----------
     rhow = wood density, kg/m^3
-    wt = weight percent of lignin-h, %
+    wt = weight percent of lignin-o, %
     T = temperature, K
     dt = time step, s
     nt = total number of time steps
@@ -373,7 +409,7 @@ def ranziligo(rhow, wt, T, dt, nt):
     g2 = np.zeros(nt)       # G2
     g3 = np.zeros(nt)       # G3
     g4 = np.zeros(nt)       # G4
-    g5 = np.zeros(nt)       # G4
+    g5 = np.zeros(nt)       # G5
     fe2macr = np.zeros(nt)  # FE2MACR
 
     R = 1.987       # universal gas constant, kcal/kmol*K
@@ -387,62 +423,63 @@ def ranziligo(rhow, wt, T, dt, nt):
     K5 = 0.4e9 * np.exp(-30000 / (R * T))       # LIG -> G5
     K6 = 2.4 * T * np.exp(-12000 / (R * T))     # LIG -> FE2MACR
 
-    # sum of moles in each group, mol
-    sumg1 = 2       # sum of G1
-    sumg2 = 20.7    # sum of G2
-    sumg3 = 9.85    # sum of G3
-    sumg4 = 11.1    # sum of G4
-    sumg5 = 10.7    # sum of G5
+    # separate reactive LIG-OH and LIG intermediates from inert product pools
+    f_ligoh = _MW_LIGOH / _MW_LIGO
+    f_lig = _MW_LIG / _MW_LIGOH
+    mf_g2 = _mass_fracs({
+        0: 2.1, 2: 3.9, 4: 0.5, 5: 1.75, 7: 0.3, 18: 0.5, 19: 1.5, 20: 10.15,
+    })
+    mf_g3_prod = _mass_fracs({
+        0: 1.3, 1: 0.05, 2: 0.6, 3: 0.05, 4: 1.0,
+        5: 0.45, 7: 0.2, 18: 0.15, 19: 0.9, 20: 4.15,
+    })
+    mf_g4 = _mass_fracs({
+        0: 0.6, 2: 2.4, 4: 0.4, 5: 0.6, 7: 0.5, 19: 0.6, 20: 6.0,
+    })
+    mf_g5 = _mass_fracs({
+        0: 1.45, 2: 0.7, 3: 0.05, 4: 0.4, 5: 0.6,
+        7: 0.65, 8: 0.2, 11: 0.2, 19: 0.95, 20: 5.5,
+    })
+    ligoh = np.zeros(nt)
+    g1_prod = np.zeros(nt)
+    lig = np.zeros(nt)
+    g3_prod = np.zeros(nt)
 
     # calculate concentrations for main groups, kg/m^3
     for i in range(1, nt):
-        r1 = K1 * ligo[i-1]             # LIG-O -> G1
-        r2 = K2 * 1*g1[i-1]/sumg1       # LIG-OH -> G2
-        r3 = K3 * 1*g1[i-1]/sumg1       # LIG-OH -> LIG
-        r4 = K4 * 1*g3[i-1]/sumg3       # LIG -> G4
-        r5 = K5 * 1*g3[i-1]/sumg3       # LIG -> G5
-        r6 = K6 * 1*g3[i-1]/sumg3       # LIG -> FE2MACR
-        ligo[i] = ligo[i-1] - r1*dt                 # LIG-H
-        g1[i] = g1[i-1] + r1*dt - (r2+r3)*dt        # G1
-        g2[i] = g2[i-1] + r2*dt                     # G2
-        g3[i] = g3[i-1] + r3*dt - (r4+r5+r6)*dt     # G3
-        g4[i] = g4[i-1] + r4*dt                     # G4
-        g5[i] = g5[i-1] + r5*dt                     # G5
-        fe2macr[i] = fe2macr[i-1] + r6*dt           # FE2MACR
+        r1 = K1 * ligo[i-1]             # LIG-O -> LIG-OH + CO2
+        r2 = K2 * ligoh[i-1]            # LIG-OH -> G2
+        r3 = K3 * ligoh[i-1]            # LIG-OH -> LIG + G3 products
+        r4 = K4 * lig[i-1]              # LIG -> G4
+        r5 = K5 * lig[i-1]              # LIG -> G5
+        r6 = K6 * lig[i-1]              # LIG -> FE2MACR
+        ligo[i] = ligo[i-1] - r1*dt                         # LIG-O
+        ligoh[i] = ligoh[i-1] + f_ligoh*r1*dt - (r2+r3)*dt  # LIG-OH
+        g1_prod[i] = g1_prod[i-1] + (1 - f_ligoh)*r1*dt     # CO2 from LIG-O
+        g1[i] = ligoh[i] + g1_prod[i]                       # total G1
+        g2[i] = g2[i-1] + r2*dt                             # G2
+        lig[i] = lig[i-1] + f_lig*r3*dt - (r4+r5+r6)*dt     # LIG
+        g3_prod[i] = g3_prod[i-1] + (1 - f_lig)*r3*dt       # inert G3 products
+        g3[i] = lig[i] + g3_prod[i]                         # total G3
+        g4[i] = g4[i-1] + r4*dt                             # G4
+        g5[i] = g5[i-1] + r5*dt                             # G5
+        fe2macr[i] = fe2macr[i-1] + r6*dt                   # FE2MACR
 
     # store main groups in array
     main = np.array([ligo, g1, g2, g3, g4, g5, fe2macr])
 
-    # total group concentration per total moles in that group, (kg/m^3)/mol
-    fg1 = g1/sumg1  # fraction of G1
-    fg2 = g2/sumg2  # fraction of G2
-    fg3 = g3/sumg3  # fraction of G3
-    fg4 = g4/sumg4  # fraction of G4
-    fg5 = g5/sumg5  # fraction of G5
-
     # array to store product concentrations as a density, kg/m^3
     prod = np.zeros([21, nt])
-    prod[0] = (0.5 + 1.6)*fg2 + (0.3 + 1)*fg3 + (0.4 + 0.2)*fg4 + (1 + 0.45)*fg5 # CO
-    prod[1] = 1*fg1 + 0.05*fg3                                      # CO2
-    prod[2] = 3.9*fg2 + 0.6*fg3 + (2 + 0.4)*fg4 + (0.2 + 0.5)*fg5   # CH2O
-    prod[3] = 0.05*fg3 + 0.05*fg5                                   # HCOOH
-    prod[4] = 0.5*fg2 + (0.5 + 0.5)*fg3 + 0.4*fg4 + 0.4*fg5         # CH3OH
-    prod[5] = (0.1 + 1.65)*fg2 + (0.1 + 0.35)*fg3 + (0.2 + 0.4)*fg4 + (0.2 + 0.4)*fg5 # CH4
-    prod[6] = 0                                                     # Glyox
-    prod[7] = 0.3*fg2 + 0.2*fg3 + 0.5*fg4 + 0.65*fg5                # C2H4
-    prod[8] = 0.2*fg5                                               # C2H4O
-    prod[9] = 0                                                     # HAA
-    prod[10] = 0                                                    # C2H5OH
-    prod[11] = 0.2*fg5                                              # C3H6O
-    prod[12] = 0                                                    # Xylan
-    prod[13] = 0                                                    # Phenol
-    prod[14] = 0                                                    # HMFU
-    prod[15] = 0                                                    # LVG
-    prod[16] = 0                                                    # Coumaryl
-    prod[17] = fe2macr                                              # FE2MACR
-    prod[18] = 0.5*fg2 + 0.15*fg3                                   # H2
-    prod[19] = 1.5*fg2 + 0.9*fg3 + 0.6*fg4 + 0.95*fg5               # H2O
-    prod[20] = 10.15*fg2 + 4.15*fg3 + 6*fg4 + 5.5*fg5               # Char
+    prod[1] += g1_prod                                      # CO2
+    for idx, mf in mf_g2.items():
+        prod[idx] += mf * g2
+    for idx, mf in mf_g3_prod.items():
+        prod[idx] += mf * g3_prod
+    for idx, mf in mf_g4.items():
+        prod[idx] += mf * g4
+    for idx, mf in mf_g5.items():
+        prod[idx] += mf * g5
+    prod[17] += fe2macr                                     # FE2MACR
 
     # return arrays of main groups and products as mass fractions, (-)
     return main/rhow, prod/rhow

@@ -62,14 +62,14 @@ def millercell(cell, cella, gas, tar, char, T, dt, s=1):
         # primary and secondary reactions
         rcell = -K1*cell                    # cellulose rate
         rcella = K1*cell - (K2+K3)*cella    # active cellulose rate
-        rgas = K3*cella + K4*tar            # gas rate
+        rgas = K3*cella*(1-x) + K4*tar      # gas rate
         rtar = K2*cella - K4*tar            # tar rate
-        rchar = K3*cella                    # char rate
+        rchar = K3*cella*x                  # char rate
         ncell = cell + rcell*dt         # update cellulose concentration
         ncella = cella + rcella*dt      # update active cellulose concentration
-        ngas = gas + rgas*(1-x)*dt      # update gas concentration
+        ngas = gas + rgas*dt            # update gas concentration
         ntar = tar + rtar*dt            # update tar concentration
-        nchar = char + rchar*x*dt       # update char concentration
+        nchar = char + rchar*dt         # update char concentration
 
     # return new cellulose, active cellulose, gas, tar, char mass concentrations
     return ncell, ncella, ngas, ntar, nchar
@@ -129,14 +129,14 @@ def millerhemi(hemi, hemia, gas, tar, char, T, dt, s=1):
         # primary and secondary reactions
         rhemi = -K1*hemi                    # hemicellulose rate
         rhemia = K1*hemi - (K2+K3)*hemia    # active hemicellulose rate
-        rgas = K3*hemia + K4*tar            # gas rate
+        rgas = K3*hemia*(1-x) + K4*tar      # gas rate
         rtar = K2*hemia - K4*tar            # tar rate
-        rchar = K3*hemia                    # char rate
+        rchar = K3*hemia*x                  # char rate
         nhemi = hemi + rhemi*dt         # update hemicellulose concentration
         nhemia = hemia + rhemia*dt      # update active hemicellulose concentration
-        ngas = gas + rgas*(1-x)*dt      # update gas concentration
+        ngas = gas + rgas*dt            # update gas concentration
         ntar = tar + rtar*dt            # update tar concentration
-        nchar = char + rchar*x*dt       # update char concentration
+        nchar = char + rchar*dt         # update char concentration
 
     # return new hemicellulose, active hemicellulose, gas, tar, char mass concentrations
     return nhemi, nhemia, ngas, ntar, nchar
@@ -195,14 +195,14 @@ def millerlig(lig, liga, gas, tar, char, T, dt, s=1):
         # primary and secondary reactions
         rlig = -K1*lig                  # lignin rate
         rliga = K1*lig - (K2+K3)*liga   # active lignin rate
-        rgas = K3*liga + K4*tar         # gas rate
+        rgas = K3*liga*(1-x) + K4*tar   # gas rate
         rtar = K2*liga - K4*tar         # tar rate
-        rchar = K3*liga                 # char rate
+        rchar = K3*liga*x               # char rate
         nlig = lig + rlig*dt        # update lignin concentration
         nliga = liga + rliga*dt     # update active lignin concentration
-        ngas = gas + rgas*(1-x)*dt  # update gas concentration
+        ngas = gas + rgas*dt        # update gas concentration
         ntar = tar + rtar*dt        # update tar concentration
-        nchar = char + rchar*x*dt   # update char concentration
+        nchar = char + rchar*dt     # update char concentration
 
     # return vector for each concentration, kg/m^3
     return nlig, nliga, ngas, ntar, nchar

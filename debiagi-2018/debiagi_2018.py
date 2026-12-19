@@ -63,7 +63,7 @@ def dcdt_debiagi(t, y):
 
     # species reaction rate equations where r = dc/dt
     # mass fractions associated with each species are also given
-    r_CELL = -k1 * cell
+    r_CELL = -k1 * cell - k4 * cell
     r_CELLA = k1 * cell - k2 * cella - k3 * cella
     r_CH2OHCHO = k2 * cella * 0.1481
     r_CHOCHO = k2 * cella * 0.0107

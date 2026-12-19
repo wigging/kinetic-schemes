@@ -49,7 +49,7 @@ def liden(wood, gas, tar, gaschar, T, dt, s=1):
         rt = K1*wood        # tar rate
         rgc = K3*wood       # (gas+char) rate
         nwood = wood + rw*dt            # update wood concentration
-        ngas = 0                        # no gas yield from primary reactions
+        ngas = gas                      # no gas yield from primary reactions
         ntar = tar + rt*dt              # update tar concentration
         ngaschar = gaschar + rgc*dt     # update (gas+char) concentration
     elif s == 2:
