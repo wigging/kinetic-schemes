@@ -21,7 +21,7 @@ wtlig = 24
 
 dt = 0.001                              # time step, delta t
 tmax = 4                                # max time, s
-t = np.linspace(0, tmax, num=tmax/dt)   # time vector
+t = np.linspace(0, tmax, num=int(tmax/dt))   # time vector
 nt = len(t)                             # total number of time steps
 
 # Functions for Ranzi 2014 Kinetic Scheme

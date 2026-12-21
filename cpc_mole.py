@@ -13,7 +13,7 @@ T = 773     # temperature for rate constants, K
 
 dt = 0.01                               # time step, delta t
 tmax = 25                               # max time, s
-t = np.linspace(0, tmax, num=tmax/dt)   # time vector
+t = np.linspace(0, tmax, num=int(tmax/dt))   # time vector
 nt = len(t)                             # total number of time steps
 
 # Function
